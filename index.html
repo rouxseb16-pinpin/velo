@@ -66,6 +66,30 @@ svg{display:block;width:100%}
 .filtres button[aria-pressed=true]{background:var(--texte);color:#10232b;border-color:var(--texte)}
 #gestion{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px}
 
+/* Petites options, historique, réglages */
+.choix.petit{grid-template-columns:1fr 1fr}
+.choix.petit button{padding:14px 20px;font-weight:600;font-size:18px}
+#reprise{border:2px solid var(--soutenu);border-radius:20px;padding:18px 20px;margin-bottom:14px}
+#reprise h2{font-size:30px;margin-bottom:10px}
+.rang{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.option{margin:18px 0}
+.option>.doux{margin-bottom:8px}
+.option .filtres{margin:0}
+.reglage{border-bottom:1px solid var(--trait);padding:18px 0}
+.reglage h3{font-size:26px;margin-bottom:4px}
+.reglage p{margin:0 0 12px;color:var(--doux)}
+.totaux{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:22px}
+.totaux .bloc .ch{font-size:clamp(34px,9vw,52px)}
+#histo{list-style:none;margin:0;padding:0}
+#histo li{display:grid;grid-template-columns:1fr auto auto;gap:2px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--trait)}
+#histo .doux{font-size:16px}
+#histo .m{text-align:right;font-weight:650}
+#histo button{grid-row:1/3;grid-column:3;width:46px;height:46px;color:var(--doux);font-size:18px}
+#blocRes{grid-column:span 2}
+.doser{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.doser button{width:60px;height:60px;flex:none;border-radius:16px;border:1px solid var(--doux);font-size:34px;line-height:1}
+.doser button:disabled{opacity:.35}
+
 /* Créateur */
 label{display:block;color:var(--doux);font-size:16px}
 input[type=text]{width:100%;min-height:52px;margin-top:4px;padding:10px 14px;border-radius:12px;border:1px solid var(--trait);background:var(--carte);color:var(--texte);font:inherit;font-size:18px}
@@ -97,7 +121,7 @@ input:focus-visible{outline:3px solid var(--texte);outline-offset:1px}
 #graphe{margin:14px 0}
 #avant{margin:18px 0}
 #avant .btn{width:100%;max-width:440px}
-#direct{gap:12px;grid-template-columns:1fr 1fr}
+#direct{gap:12px;grid-template-columns:1fr 1fr 1fr}
 #centre{grid-column:1/-1;text-align:center}
 #consigne{font-size:clamp(24px,6vw,36px);font-family:Chiffres,"Arial Narrow",sans-serif;font-weight:600;line-height:1.1;min-height:1.1em;text-wrap:balance}
 #timer{font-size:clamp(110px,34vw,190px);line-height:.95}
@@ -125,9 +149,9 @@ summary{padding:10px 0;cursor:pointer}
 
 /* Tablette ou téléphone couché : tout sur un écran */
 @media (min-aspect-ratio:1/1) and (min-width:640px){
- #direct{grid-template-columns:1.15fr 1fr 1fr}
+ #direct{grid-template-columns:1.35fr .8fr .8fr .8fr}
  #centre{grid-column:1;grid-row:1/3;align-self:center}
- #blocCadence{grid-column:2/4}
+ #blocCadence{grid-column:2/5}
  #timer{font-size:min(15.5vw,38vh)}
  .bloc .ch{font-size:min(8vw,12vh)}
  .live #graphe{margin:6px auto 10px}
@@ -139,6 +163,13 @@ summary{padding:10px 0;cursor:pointer}
  .live #graphe,.live .bloc small:last-child,.live #jauge{display:none}
  header{margin-bottom:4px}
  #btnPause,#btnStop{min-height:52px}
+}
+@media (max-width:389px){.doser button{width:48px;height:48px;font-size:28px}#direct .bloc{padding:10px 12px}#etapes li{grid-template-columns:4.6em 1fr auto;gap:8px;padding:10px 4px;font-size:15px}}
+@media (max-aspect-ratio:1/1) and (max-height:740px){
+ .live #titreSeance,.live #jauge{display:none}
+ .live #graphe{margin:0 0 6px}
+ .live #graphe svg{height:62px}
+ #timer{font-size:27vw}#direct{gap:8px}#btnPause,#btnStop{min-height:56px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
@@ -158,18 +189,23 @@ summary{padding:10px 0;cursor:pointer}
 
 <main id="ecranCreer" class="hidden"></main>
 
+<main id="ecranHisto" class="hidden"></main>
+
+<main id="ecranReglages" class="hidden"></main>
+<input type="file" id="fichier" class="hidden" accept=".txt,.json,text/plain,application/json">
+
 <main id="ecranSeance" class="hidden">
  <h1 id="titreSeance"></h1>
  <div id="infoSeance" class="doux"></div>
  <div id="graphe"></div>
- <div id="avant"><button id="btnStart" class="btn fort">Lancer la séance</button><div id="gestion"></div></div>
+ <div id="avant"><div id="options"></div><button id="btnStart" class="btn fort">Lancer la séance</button><div id="gestion"></div></div>
  <div id="direct">
   <div id="centre">
    <div id="consigne"></div>
    <div id="timer" class="ch">--:--</div>
    <div id="ensuite" class="doux"></div>
   </div>
-  <div class="bloc"><small>Résistance</small><div id="cible" class="ch">--</div><small>Sur le vélo : <span id="reel">--</span></small></div>
+  <div id="blocRes" class="bloc"><small>Résistance<span id="txtAjust"></span></small><div class="doser"><button id="moins" onclick="ajuster(-1)" aria-label="Moins dur">−</button><div id="cible" class="ch">--</div><button id="plus" onclick="ajuster(1)" aria-label="Plus dur">+</button></div><small>Sur le vélo : <span id="reel">--</span></small></div>
   <div class="bloc"><small>Puissance</small><div class="ch"><span id="power">--</span></div><small>watts</small></div>
   <div id="blocCadence" class="bloc">
    <div class="hautCad"><div><small>Cadence (objectif <span id="rpmCible">--</span>)</small><div id="cadence" class="ch">--</div></div><div id="avis"></div></div>
@@ -180,7 +216,7 @@ summary{padding:10px 0;cursor:pointer}
   <button id="btnPause" class="btn fort" onclick="basculerPause()">Pause</button>
   <button id="btnStop" class="btn" onclick="retour()">Arrêter</button>
  </div>
- <div id="fin" class="hidden"><h2>Séance terminée</h2><div id="finTexte" class="doux"></div><button class="btn fort" onclick="retour()">Retour aux séances</button></div>
+ <div id="fin" class="hidden"><h2 id="finTitre">Séance terminée</h2><div id="finTexte" class="doux"></div><button class="btn fort" onclick="retour()">Retour aux séances</button></div>
  <h3 class="titre" style="margin-top:24px">Déroulé</h3>
  <ul id="etapes"></ul>
 </main>
@@ -284,7 +320,7 @@ programmes.perso={nom:'Mes séances',seances:[],libres:[]};
 
 // ===== OUTILS =====
 const $=id=>document.getElementById(id);
-const ECRANS=['ecranProfil','ecranListe','ecranLibre','ecranCreer','ecranSeance'];
+const ECRANS=['ecranProfil','ecranListe','ecranLibre','ecranCreer','ecranHisto','ecranReglages','ecranSeance'];
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const horsProgramme=()=>profil==='libre'||profil==='perso';
 const typeSeance=s=>s.type||typeDe[titre(s)]||'';
@@ -300,29 +336,56 @@ function faites(p){try{return JSON.parse(localStorage.getItem(cle(p))||'[]');}ca
 function sauver(p,f){try{localStorage.setItem(cle(p),JSON.stringify(f));}catch(x){}}
 let profil=null,seance=null,libre=false,run=0,enCours=false,device=null,controlPoint=null;
 let rpmCible=null,rpmActuel=null,enPause=false,etapeEnCours=null,ecran='ecranProfil';
+// Mémoire du site
+function lire(k,def){try{const v=JSON.parse(localStorage.getItem(k));return v===null?def:v;}catch(x){return def;}}
+function ecrire(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(x){return false;}}
+const NOMS={seb:'Sébastien',justine:'Justine'};
+let reglages=Object.assign({bips:true,avance:1},lire('velo_reglages',{}));
+let qui=lire('velo_qui','seb')==='justine'?'justine':'seb';
+let ajust=0,ici=null,reprise=null,horloge=null;
+const niv=et=>Math.min(32,Math.max(1,et.n+(enCours?ajust:0)));
 let msgT=null;
 function message(t,duree=6000){clearTimeout(msgT);$('message').textContent=t;voir('message',!!t);if(t&&duree)msgT=setTimeout(()=>voir('message',false),duree);}
 function show(id){
  ecran=id;ECRANS.forEach(x=>voir(x,x===id));
  voir('btnRetour',id!=='ecranProfil');voir('marque',id==='ecranProfil');
- $('txtRetour').textContent=id==='ecranListe'||id==='ecranLibre'?'Accueil':id==='ecranCreer'?'Annuler':'Séances';
+ $('txtRetour').textContent=['ecranListe','ecranLibre','ecranHisto','ecranReglages'].includes(id)?'Accueil':id==='ecranCreer'?'Annuler':'Séances';
  window.scrollTo(0,0);
 }
 
-// L'écran reste allumé pendant la séance
-let verrou=null;
-async function garderAllume(){try{if(enCours&&navigator.wakeLock)verrou=await navigator.wakeLock.request('screen');}catch(x){}}
-function relacherEcran(){if(verrou){verrou.release().catch(()=>{});verrou=null;}}
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)garderAllume();});
+// L'écran reste allumé tant que le vélo est connecté ou qu'une séance est en cours
+let verrou=null,demande=false;
+async function garderAllume(){
+ const besoin=enCours||connexion==='oui';
+ if(!besoin){if(verrou){const v=verrou;verrou=null;v.release().catch(()=>{});}return;}
+ if(verrou||demande||document.hidden||!navigator.wakeLock)return;
+ demande=true;
+ try{const v=await navigator.wakeLock.request('screen');verrou=v;v.addEventListener('release',()=>{if(verrou===v)verrou=null;});}catch(x){}
+ demande=false;
+ if(!(enCours||connexion==='oui'))garderAllume();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)garderReprise();else garderAllume();});
+
+// ===== BIPS =====
+let audio=null;
+function preparerSon(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();}catch(x){}}
+function bip(freq,ms,retard=0){
+ if(!reglages.bips||!audio)return;
+ try{
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+retard/1000;
+  o.type='square';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.25,t+.01);g.gain.setValueAtTime(.25,t+ms/1000-.02);g.gain.exponentialRampToValueAtTime(.0001,t+ms/1000);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+ms/1000+.02);
+ }catch(x){}
+}
 
 // ===== GRAPHIQUE =====
 const zone=n=>n<=6?'calme':n<=11?'soutenu':'dur';
 function graphe(s,cur=-1,ecoule=-1,mini=false){
- const large=!mini&&enCours&&matchMedia('(min-aspect-ratio:1/1) and (min-width:640px)').matches,W=large?2000:1000,H=mini?90:190,haut=mini?0:36,tot=duree(s),max=Math.max(16,...s.etapes.map(x=>x.n));let x=0,out='';
+ const large=!mini&&enCours&&matchMedia('(min-aspect-ratio:1/1) and (min-width:640px)').matches,W=large?2000:1000,H=mini?90:190,haut=mini?0:36,tot=duree(s),max=Math.max(16,...s.etapes.map(niv));let x=0,out='';
  s.etapes.forEach((et,i)=>{
-  const w=et.d/tot*W,h=Math.max(8,et.n/max*H),c=`var(--${zone(et.n)})`;
+  const w=et.d/tot*W,n=niv(et),h=Math.max(8,n/max*H),c=`var(--${zone(n)})`;
   out+=`<rect x="${x+1}" y="${H-h}" width="${Math.max(2,w-2)}" height="${h}" rx="${Math.min(5,w/4)}" fill="${c}" opacity="${cur>=0&&i<cur?.35:1}"/>`;
-  if(!mini&&w>42)out+=`<text x="${x+w/2}" y="${H-h-9}" fill="var(--texte)" font-size="${large?34:28}" font-weight="600" text-anchor="middle">${et.n}</text>`;
+  if(!mini&&w>42)out+=`<text x="${x+w/2}" y="${H-h-9}" fill="var(--texte)" font-size="${large?34:28}" font-weight="600" text-anchor="middle">${n}</text>`;
   x+=w;});
  if(ecoule>=0){const cx=Math.min(W-3,Math.max(3,ecoule/tot*W));out+=`<line x1="${cx}" y1="${-haut}" x2="${cx}" y2="${H}" stroke="var(--texte)" stroke-width="6"/>`;}
  return `<svg viewBox="0 ${-haut} ${W} ${H+haut}" aria-hidden="true">${out}</svg>`;
@@ -339,7 +402,7 @@ function jauge(){
  $('avis').textContent=e===null?'':e<-5?'Accélère':e>5?'Ralentis':'Bon rythme';
 }
 function listeEtapes(s,cur){
- $('etapes').innerHTML=s.etapes.map((et,i)=>`<li class="${i===cur?'cur':i<cur?'passe':''}"><span class="n">${fmtD(et.d)}</span><span>${esc(et.c)}</span><span class="n">rés. ${et.n} · ${et.r} rpm</span></li>`).join('');
+ $('etapes').innerHTML=s.etapes.map((et,i)=>`<li class="${i===cur?'cur':i<cur?'passe':''}"><span class="n">${fmtD(et.d)}</span><span>${esc(et.c)}</span><span class="n">rés. ${niv(et)} · ${et.r} rpm</span></li>`).join('');
 }
 
 // ===== INSTALLATION SUR LE TÉLÉPHONE =====
@@ -351,13 +414,13 @@ async function installer(){if(!invite)return;const i=invite;invite=null;await i.
 
 // ===== ÉCRANS =====
 function afficherProfils(){
- $('ecranProfil').innerHTML='<h1>Qui pédale ?</h1><div class="profils">'+['seb','justine'].map(p=>{
+ $('ecranProfil').innerHTML=carteReprise()+'<h1>Qui pédale ?</h1><div class="profils">'+['seb','justine'].map(p=>{
   const g=programmes[p],f=faites(p),i=g.seances.findIndex((_,k)=>!f.includes(k)),s=g.seances[i];
   return `<button class="profil" onclick="choisirProfil('${p}')"><h2>${g.nom}</h2><span class="doux">${s?`Prochaine séance : ${titre(s)}, ${duree(s)/60} min`:'Programme terminé, bravo !'}</span><span class="bas"><span>${f.length} séance${f.length>1?'s':''} sur ${g.seances.length}</span><span class="points">${g.seances.map((_,k)=>`<i class="${f.includes(k)?'fait':''}"></i>`).join('')}</span></span></button>`;}).join('')
-  +`</div><div class="choix"><button onclick="ouvrirLibres()"><h2>Séances libres</h2><span class="doux">Récup, endurance, intervalles, force ou sprints</span></button><button onclick="creer()"><h2>Créer une séance</h2><span class="doux">Choisis tes durées, résistances et cadences</span></button></div><p><button class="lien" onclick="profil='test';ouvrir(0)">Tester la résistance du vélo (1 min 30)</button>${invite?'<button class="btn" onclick="installer()">Installer l’appli</button>':''}</p>`;
+  +`</div><div class="choix"><button onclick="ouvrirLibres()"><h2>Séances libres</h2><span class="doux">Récup, endurance, intervalles, force ou sprints</span></button><button onclick="creer()"><h2>Créer une séance</h2><span class="doux">Choisis tes durées, résistances et cadences</span></button></div><div class="choix petit"><button onclick="afficherHisto()">Historique</button><button onclick="afficherReglages()">Réglages</button></div><p><button class="lien" onclick="profil='test';ouvrir(0)">Tester la résistance du vélo (1 min 30)</button>${invite?'<button class="btn" onclick="installer()">Installer l’appli</button>':''}</p>`;
  show('ecranProfil');
 }
-function choisirProfil(p){profil=p;afficherListe();}
+function choisirProfil(p){profil=p;qui=p;ecrire('velo_qui',p);afficherListe();}
 function carte(s,i,lib,fait,p=profil){
  return `<button class="ligne ${fait?'fait':''}" onclick="profil='${p}';ouvrir(${i},${lib})"><b>${lib?'':'S'+(Math.floor(i/2)+1)+' · '}${esc(titre(s))}</b><span class="doux">${fait?'✓ faite':fmtD(duree(s))}</span>${s.info?`<span class="doux">${esc(s.info)}</span>`:''}<span class="g">${graphe(s,-1,-1,true)}</span></button>`;
 }
@@ -372,24 +435,28 @@ function afficherListe(){
 }
 function remettreAZero(){if(confirm('Effacer les séances faites de '+programmes[profil].nom+' ?')){try{localStorage.removeItem(cle(profil));}catch(x){}afficherListe();}}
 function seanceCourante(){const p=programmes[profil];return libre?p.libres[seance]:p.seances[seance];}
-function ouvrir(i,lib=false){
- seance=i;libre=lib;const s=seanceCourante();
+function choisirQui(p){qui=p;ecrire('velo_qui',p);dessinerOptions();}
+function dessinerOptions(){
+ $('options').innerHTML=horsProgramme()?`<div class="option"><div class="doux">Qui pédale ? (pour l'historique)</div><div class="filtres">${Object.keys(NOMS).map(p=>`<button aria-pressed="${p===qui}" onclick="choisirQui('${p}')">${NOMS[p]}</button>`).join('')}</div></div>`:'';
+}
+function ouvrir(i,lib=false,rep=null){
+ reprise=rep;seance=i;libre=lib;const s=seanceCourante();
  $('titreSeance').textContent=titre(s);
  $('infoSeance').textContent=(s.info?s.info+'. ':'')+'Durée : '+fmtD(duree(s))+'.';
- $('graphe').innerHTML=graphe(s);listeEtapes(s,-1);
+ $('graphe').innerHTML=graphe(s,-1,rep?rep.ecoule/1000:-1);listeEtapes(s,-1);dessinerOptions();
  $('gestion').innerHTML=profil==='perso'?`<button class="lien" onclick="creer(${i})">Modifier</button><button class="lien" onclick="supprimerPerso(${i})">Supprimer</button>`:'';
  voir('avant',true);voir('fin',false);majConnexion();show('ecranSeance');
 }
 function quitterDirect(){
- enCours=false;enPause=false;etapeEnCours=null;document.body.className='';
- $('ecranSeance').classList.remove('live');voir('actions',false);relacherEcran();
+ clearInterval(horloge);horloge=null;ici=null;enCours=false;ajust=0;enPause=false;etapeEnCours=null;document.body.className='';
+ $('ecranSeance').classList.remove('live');voir('actions',false);garderAllume();
 }
 function retour(){
- if(ecran==='ecranListe'||ecran==='ecranLibre'){afficherProfils();return;}
+ if(['ecranListe','ecranLibre','ecranHisto','ecranReglages'].includes(ecran)){afficherProfils();return;}
  if(ecran==='ecranCreer'){if(brouillon.modifie&&!confirm('Quitter sans enregistrer cette séance ?'))return;brouillon.i===null?afficherProfils():ouvrir(brouillon.i,true);return;}
  if(enCours){
   if(!confirm('Arrêter la séance en cours ?'))return;
-  run++;quitterDirect();reglerResistance(3);
+  run++;noter(false);ecrire('velo_encours',null);quitterDirect();reglerResistance(3);
  }
  if(profil==='test')afficherProfils();else if(horsProgramme())afficherLibres();else afficherListe();
 }
@@ -419,6 +486,9 @@ function sauverPerso(){
  try{localStorage.setItem(CLE_PERSO,JSON.stringify(programmes.perso.libres.map(s=>({nom:s.nom,blocs:s.blocs}))));return true;}
  catch(x){message('Impossible d\'enregistrer : ce navigateur bloque la mémoire du site (navigation privée ?).',0);return false;}
 }
+const entier=(v,a,b,def)=>Number.isFinite(+v)?borne(Math.round(+v),a,b):def;
+const etapePropre=x=>({d:entier(x&&x.d,5,5400,60),n:entier(x&&x.n,1,32,4),r:entier(x&&x.r,50,120,75),c:String(x&&x.c||'').slice(0,40)});
+const blocPropre=b=>b&&b.x?{x:entier(b.x,2,30,2),a:etapePropre(b.a),b:etapePropre(b.b)}:etapePropre(b);
 let brouillon=null;
 const et=(d,n,r,c)=>({d,n,r,c});
 function creer(i=null){
@@ -490,7 +560,8 @@ function majConnexion(etat){
  b.textContent=connexion==='oui'?'Vélo connecté':connexion==='essai'?'Connexion…':'Connecter le vélo';
  b.disabled=connexion==='essai';
  $('btnStart').disabled=connexion==='essai';
- $('btnStart').textContent=connexion==='oui'?'Lancer la séance':connexion==='essai'?'Connexion au vélo…':'Connecter le vélo';
+ $('btnStart').textContent=connexion==='oui'?(reprise?'Reprendre à '+fmt(Math.floor(reprise.ecoule/1000)):'Lancer la séance'):connexion==='essai'?'Connexion au vélo…':'Connecter le vélo';
+ garderAllume();
 }
 const avecDelai=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error('pas de réponse après '+ms/1000+' s')),ms))]);
 let attente=null,plage=null,format=null;
@@ -599,44 +670,174 @@ async function reglerResistance(n){
 async function basculerPause(){
  if(!etapeEnCours)return;
  if(enPause&&!controlPoint){message('Reconnecte d\'abord le vélo avec le bouton en haut.');return;}
- enPause=!enPause;if(!enPause)message('');
+ enPause=!enPause;if(!enPause){message('');preparerSon();}else garderReprise();
  $('btnPause').textContent=enPause?'Reprendre':'Pause';
  $('consigne').textContent=enPause?'En pause':etapeEnCours.c;
- document.body.className=enPause?'':zone(etapeEnCours.n);jauge();
- await reglerResistance(enPause?3:etapeEnCours.n);
+ document.body.className=enPause?'':zone(niv(etapeEnCours));jauge();
+ await reglerResistance(enPause?3:niv(etapeEnCours));
 }
+
+// + et − : décale toute la séance. L'envoi attend un court instant pour regrouper les appuis.
+let ajustT=null;
+function montrerAjust(){$('txtAjust').textContent=ajust?' ('+(ajust>0?'+':'−')+Math.abs(ajust)+')':'';$('moins').disabled=ajust<=-10;$('plus').disabled=ajust>=10;}
+function ajuster(s){
+ if(!enCours||!etapeEnCours)return;
+ ajust=borne(ajust+s,-10,10);montrerAjust();
+ if(ici){listeEtapes(ici.s,ici.k);dessinerTemps();}
+ if(enPause)return;
+ $('cible').textContent=niv(etapeEnCours);document.body.className=zone(niv(etapeEnCours));
+ clearTimeout(ajustT);ajustT=setTimeout(()=>{if(enCours&&!enPause&&etapeEnCours)reglerResistance(niv(etapeEnCours));},300);
+}
+
 $('btnStart').onclick=async()=>{
  if(!controlPoint){demanderConnexion();return;}
  if(enCours)return;
- const moi=++run,s=seanceCourante();
- enCours=true;enPause=false;$('btnPause').textContent='Pause';message('');
+ preparerSon();
+ const moi=++run,s=seanceCourante(),r=reprise;reprise=null;
+ enCours=true;enPause=false;ajust=r?r.ajust:0;montrerAjust();$('btnPause').textContent='Pause';message('');
  $('ecranSeance').classList.add('live');voir('avant',false);voir('actions',true);garderAllume();window.scrollTo(0,0);
- $('consigne').textContent='C\'est parti';$('timer').textContent=fmt(s.etapes[0].d);
+ $('consigne').textContent='C\'est parti';$('timer').textContent=fmt(s.etapes[0].d);$('ensuite').textContent='';
  rpmCible=s.etapes[0].r;jauge();
  log('Démarrage : '+nomCode(await ecrireCP([0x07])));
- const tot=duree(s);let ecoule=0;
- for(let k=0;k<s.etapes.length;k++){
-  const et=s.etapes[k],suiv=s.etapes[k+1];
-  if(run!==moi)return;
-  etapeEnCours=et;rpmCible=et.r;document.body.className=zone(et.n);
-  $('consigne').textContent=et.c;
-  listeEtapes(s,k);jauge();
-  await reglerResistance(et.n);
-  for(let t=et.d;t>0;t--){
-   if(run!==moi)return;
-   $('timer').textContent=fmt(t);
-   $('ensuite').textContent=(suiv?'Ensuite : '+fmtD(suiv.d)+' à '+suiv.n:'Dernière étape')+' · reste '+fmt(tot-ecoule);
-   $('graphe').innerHTML=graphe(s,k,ecoule);
-   await pause(1000);
-   while(enPause&&run===moi)await pause(300);
-   if(run!==moi)return;
-   ecoule++;
-  }
- }
+ if(run!==moi)return;
+ ici={s,p:horsProgramme()?qui:profil,tot:duree(s)*1000,ecoule:r?r.ecoule:0,der:Date.now(),k:-1,sec:null,sw:r?r.sw:0,nw:r?r.nw:0,sr:r?r.sr:0,nr:r?r.nr:0};
+ tic();
+ if(!controlPoint&&enCours&&!enPause)basculerPause();
+ clearInterval(horloge);horloge=setInterval(tic,200);
+};
+
+// Le temps vient de l'horloge du téléphone : pas de retard, même si l'appli passe en arrière-plan
+function tic(){
+ if(!ici)return;
+ const m=Date.now(),dt=Math.max(0,m-ici.der);ici.der=m;
+ if(enPause)return;
+ if(dt>90000){basculerPause();message('Le téléphone s\'était mis en veille : la séance est en pause au même endroit.',0);return;}
+ ici.ecoule+=dt;
+ if(ici.ecoule>=ici.tot){finir();return;}
+ const E=ici.s.etapes;let k=0,fin=E[0].d*1000;
+ while(ici.ecoule>=fin&&k<E.length-1)fin+=E[++k].d*1000;
+ if(k!==ici.k)entrer(k);
+ const sec=Math.ceil((fin-ici.ecoule)/1000);
+ if(sec===ici.sec)return;
+ ici.sec=sec;dessinerTemps();
+ const et=E[k],suiv=E[k+1];
+ if(sec<=3&&et.d>3)bip(880,90);
+ // Le vélo met un instant à durcir : on envoie un peu avant
+ if(suiv&&sec===reglages.avance&&et.d>reglages.avance+2&&niv(suiv)>niv(et))reglerResistance(niv(suiv));
+ if(rpmActuel>0){ici.sr+=rpmActuel;ici.nr++;const w=+$('power').textContent;if(w>=0){ici.sw+=w;ici.nw++;}}
+ if(sec%5===0)garderReprise();
+}
+function entrer(k){
+ const et=ici.s.etapes[k],avant=ici.k>=0?ici.s.etapes[ici.k]:null;
+ ici.k=k;ici.sec=null;etapeEnCours=et;rpmCible=et.r;document.body.className=zone(niv(et));
+ $('consigne').textContent=et.c;listeEtapes(ici.s,k);jauge();
+ if(avant)bip(niv(et)>niv(avant)?1320:560,420);
+ reglerResistance(niv(et));
+}
+function dessinerTemps(){
+ if(!ici||ici.sec===null)return;
+ const suiv=ici.s.etapes[ici.k+1],e=ici.ecoule/1000;
+ $('timer').textContent=fmt(ici.sec);
+ $('ensuite').textContent=(suiv?'Ensuite : '+fmtD(suiv.d)+' à '+niv(suiv):'Dernière étape')+' · reste '+fmt(Math.ceil(ici.tot/1000-e));
+ $('graphe').innerHTML=graphe(ici.s,ici.k,e);
+}
+const moyenne=(s,n)=>n?Math.round(s/n):null;
+const texteMoy=(w,r)=>[w?w+' W':'',r?r+' rpm':''].filter(Boolean).join(' · ');
+function finir(){
+ const s=ici.s,w=moyenne(ici.sw,ici.nw),r=moyenne(ici.sr,ici.nr),tot=ici.tot/1000;
+ ici.ecoule=ici.tot;noter(true);ecrire('velo_encours',null);
  if(!libre&&profil!=='test'){const f=faites(profil);if(!f.includes(seance))f.push(seance);sauver(profil,f);}
+ bip(880,160);bip(1100,160,200);bip(1320,420,400);
  quitterDirect();listeEtapes(s,s.etapes.length);$('graphe').innerHTML=graphe(s);
- $('finTexte').textContent=fmtD(tot)+(libre||profil==='test'?'. Bravo !':', enregistrée dans ton programme.');voir('fin',true);window.scrollTo(0,0);
- await reglerResistance(3);
+ $('finTexte').textContent=fmtD(tot)+(w||r?', en moyenne '+texteMoy(w,r):'')+'.'+(libre||profil==='test'?'':' Enregistrée dans ton programme.');
+ voir('fin',true);window.scrollTo(0,0);
+ reglerResistance(3);
+}
+
+// ===== REPRISE APRÈS COUPURE =====
+function garderReprise(){
+ if(!enCours||!ici||profil==='test')return;
+ ecrire('velo_encours',{profil,seance,libre,nom:ici.s.nom,qui:ici.p,ecoule:Math.round(ici.ecoule),ajust,sw:ici.sw,nw:ici.nw,sr:ici.sr,nr:ici.nr,quand:Date.now()});
+}
+window.addEventListener('pagehide',garderReprise);
+function aReprendre(){
+ const x=lire('velo_encours',null);
+ if(!x||!programmes[x.profil]||Date.now()-x.quand>12*3600e3||!(x.ecoule>=10000))return null;
+ const g=programmes[x.profil],s=(x.libre?g.libres:g.seances)[x.seance];
+ return s&&s.nom===x.nom&&x.ecoule<duree(s)*1000?{x,s}:null;
+}
+function carteReprise(){
+ const a=aReprendre();
+ return a?`<section id="reprise"><div class="doux">Séance interrompue de ${NOMS[a.x.qui]||''}</div><h2>${esc(titre(a.s))}, à ${fmt(Math.floor(a.x.ecoule/1000))} sur ${fmt(duree(a.s))}</h2><div class="rang"><button class="btn fort" onclick="reprendre()">Reprendre</button><button class="lien" onclick="oublierReprise()">Oublier</button></div></section>`:'';
+}
+function reprendre(){const a=aReprendre();if(!a){afficherProfils();return;}profil=a.x.profil;qui=NOMS[a.x.qui]?a.x.qui:qui;ouvrir(a.x.seance,a.x.libre,a.x);}
+function oublierReprise(){ecrire('velo_encours',null);afficherProfils();}
+
+// ===== HISTORIQUE =====
+const histo=()=>{const l=lire('velo_histo',[]);return Array.isArray(l)?l:[];};
+function noter(fini){
+ if(!ici||profil==='test'||ici.ecoule<60000)return;
+ const l=histo();l.push({t:Date.now(),p:ici.p,nom:titre(ici.s),s:Math.round(ici.ecoule/1000),w:moyenne(ici.sw,ici.nw),r:moyenne(ici.sr,ici.nr),a:ajust,fini});
+ ecrire('velo_histo',l.slice(-1000));
+}
+const debutSemaine=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);return d;};
+const heures=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0');};
+function afficherHisto(p=qui){
+ qui=p;ecrire('velo_qui',p);
+ const l=histo().filter(x=>x.p===p).sort((a,b)=>b.t-a.t),lundi=debutSemaine(Date.now());
+ const sem=[...Array(8)].map((_,i)=>{const a=new Date(lundi);a.setDate(a.getDate()-7*(7-i));const b=new Date(a);b.setDate(b.getDate()+7);return{a,s:l.filter(x=>x.t>=a&&x.t<b).reduce((z,x)=>z+x.s,0)};});
+ const max=Math.max(1800,...sem.map(x=>x.s)),avecW=l.filter(x=>x.w);
+ const barres=sem.map((x,i)=>{const H=x.s/max*150,X=i*125+15;return `${x.s?`<rect x="${X}" y="${200-H}" width="95" height="${Math.max(4,H)}" rx="6" fill="var(--texte)"/><text x="${X+47}" y="${190-H}" fill="var(--texte)" font-size="26" font-weight="600" text-anchor="middle">${Math.round(x.s/60)}</text>`:''}<text x="${X+47}" y="234" fill="var(--doux)" font-size="24" text-anchor="middle">${x.a.getDate()}/${x.a.getMonth()+1}</text>`;}).join('');
+ $('ecranHisto').innerHTML=`<div class="tete"><h1>Historique</h1></div><div class="filtres" role="group" aria-label="Personne">${Object.keys(NOMS).map(q=>`<button aria-pressed="${q===p}" onclick="afficherHisto('${q}')">${NOMS[q]}</button>`).join('')}</div>`
+  +(l.length?`<div class="totaux"><div class="bloc"><small>Séances</small><div class="ch">${l.length}</div></div><div class="bloc"><small>Temps</small><div class="ch">${heures(l.reduce((z,x)=>z+x.s,0))}</div></div><div class="bloc"><small>Puissance</small><div class="ch">${avecW.length?Math.round(avecW.reduce((z,x)=>z+x.w*x.s,0)/avecW.reduce((z,x)=>z+x.s,0))+' W':'--'}</div></div></div>
+  <h3 class="titre">Minutes par semaine</h3><svg viewBox="0 0 1000 244" role="img" aria-label="Minutes de vélo par semaine sur 8 semaines"><line x1="0" y1="200" x2="1000" y2="200" stroke="var(--trait)" stroke-width="2"/>${barres}</svg>
+  <h3 class="titre" style="margin-top:28px">Séances</h3><ul id="histo">${l.map(x=>`<li><b>${esc(x.nom)}</b><span class="m">${heures(x.s)}</span><span class="doux">${new Date(x.t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})}${x.fini?'':' · arrêtée avant la fin'}${x.a?' · réglage '+(x.a>0?'+':'−')+Math.abs(x.a):''}</span><span class="m doux">${texteMoy(x.w,x.r)}</span><button onclick="effacerHisto(${x.t})" aria-label="Supprimer">✕</button></li>`).join('')}</ul>`
+  :`<p class="doux">Aucune séance pour l'instant. Elles s'ajouteront ici toutes seules, à partir d'une minute de vélo.</p>`);
+ if(ecran!=='ecranHisto')show('ecranHisto');
+}
+function effacerHisto(t){if(confirm('Supprimer cette séance de l\'historique ?')){ecrire('velo_histo',histo().filter(x=>x.t!==t));afficherHisto(qui);}}
+
+// ===== RÉGLAGES ET SAUVEGARDE =====
+function regle(k,v){reglages[k]=v;ecrire('velo_reglages',reglages);afficherReglages();if(k==='bips'&&v){preparerSon();bip(880,90);bip(1320,300,200);}}
+function afficherReglages(){
+ const choix=(k,liste)=>`<div class="filtres" style="margin:0">${liste.map(([v,t])=>`<button aria-pressed="${reglages[k]===v}" onclick="regle('${k}',${v})">${t}</button>`).join('')}</div>`;
+ $('ecranReglages').innerHTML=`<div class="tete"><h1>Réglages</h1></div>
+ <section class="reglage"><h3>Bips</h3><p>Trois bips avant chaque changement, puis un son aigu si ça durcit, grave si ça se calme.</p>${choix('bips',[[true,'Oui'],[false,'Non']])}</section>
+ <section class="reglage"><h3>Avance de la résistance</h3><p>Le vélo met un instant à durcir. Augmente si l'effort arrive en retard, baisse s'il arrive trop tôt.</p>${choix('avance',[[0,'Aucune'],[1,'1 s'],[2,'2 s'],[3,'3 s']])}</section>
+ <section class="reglage"><h3>Sauvegarde</h3><p>Copie ta progression, tes séances créées et l'historique dans un fichier. Restaure-le sur un autre appareil : rien n'y est effacé, tout s'ajoute.</p><div class="rang"><button class="btn" onclick="sauvegarder()">Sauvegarder</button><button class="btn" onclick="$('fichier').click()">Restaurer</button></div></section>`;
+ if(ecran!=='ecranReglages')show('ecranReglages');
+}
+async function sauvegarder(){
+ const texte=JSON.stringify({appli:'mon-velo',version:1,faites:{seb:faites('seb'),justine:faites('justine')},perso:programmes.perso.libres.map(s=>({nom:s.nom,blocs:s.blocs})),histo:histo()});
+ const d=new Date(),nom=`mon-velo-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.txt`;
+ const f=new File([texte],nom,{type:'text/plain'});
+ try{if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Sauvegarde Mon Vélo'});return;}}
+ catch(x){if(x.name==='AbortError')return;}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=nom;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+ message('Sauvegarde enregistrée dans tes téléchargements : '+nom,8000);
+}
+$('fichier').onchange=async ev=>{
+ const f=ev.target.files[0];ev.target.value='';if(!f)return;
+ let x;try{x=JSON.parse(await f.text());}catch(e){}
+ if(!x||x.appli!=='mon-velo'){message('Ce fichier n\'est pas une sauvegarde de Mon Vélo.');return;}
+ for(const p of Object.keys(NOMS)){
+  const l=x.faites&&Array.isArray(x.faites[p])?x.faites[p]:[];
+  sauver(p,[...new Set([...faites(p),...l.filter(i=>Number.isInteger(i)&&i>=0&&i<programmes[p].seances.length)])].sort((a,b)=>a-b));
+ }
+ const P=programmes.perso.libres,deja=new Set(P.map(s=>JSON.stringify([s.nom,s.blocs])));let nS=0,nH=0;
+ for(const s of Array.isArray(x.perso)?x.perso:[]){
+  if(!s||!Array.isArray(s.blocs)||!s.blocs.length)continue;
+  const y={nom:String(s.nom||'Ma séance').slice(0,40),blocs:s.blocs.slice(0,60).map(blocPropre)},c=JSON.stringify([y.nom,y.blocs]);
+  if(!deja.has(c)){deja.add(c);P.push(y);nS++;}
+ }
+ rangerPerso();sauverPerso();
+ const H=histo(),vus=new Set(H.map(y=>y.t+y.p)),nb=v=>Number.isFinite(v)?Math.round(v):null;
+ for(const y of Array.isArray(x.histo)?x.histo:[]){
+  if(!y||!NOMS[y.p]||!Number.isFinite(y.t)||!Number.isFinite(y.s)||vus.has(y.t+y.p))continue;
+  vus.add(y.t+y.p);H.push({t:nb(y.t),p:y.p,nom:String(y.nom||'').slice(0,60),s:nb(y.s),w:nb(y.w),r:nb(y.r),a:nb(y.a)||0,fini:!!y.fini});nH++;
+ }
+ ecrire('velo_histo',H.sort((a,b)=>a.t-b.t).slice(-1000));
+ message(`Restauré : ${nS} séance${nS>1?'s':''} créée${nS>1?'s':''} et ${nH} séance${nH>1?'s':''} d'historique ajoutée${nH>1?'s':''}. La progression est à jour.`,9000);
 };
 afficherProfils();
 </script>
