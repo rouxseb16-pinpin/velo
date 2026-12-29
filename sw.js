@@ -1,6 +1,6 @@
 // Prend toujours la dernière version en ligne ; sans réseau, ouvre la dernière version gardée.
 const CACHE='mon-velo';
-const FICHIERS=['./','manifest.json','icone-192.png','icone-512.png'];
+const FICHIERS=['./','manifest.json','logo-192.png','logo-512.png'];
 self.addEventListener('install',ev=>{ev.waitUntil(caches.open(CACHE).then(c=>c.addAll(FICHIERS)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',ev=>ev.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',ev=>{
