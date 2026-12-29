@@ -327,12 +327,15 @@ const typeSeance=s=>s.type||typeDe[titre(s)]||'';
 const voir=(id,oui)=>$(id).classList.toggle('hidden',!oui);
 const fmt=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
 const fmtD=d=>d<60?d+' s':(d%60?Math.floor(d/60)+' min '+(d%60)+' s':(d/60)+' min');
-const log=t=>$('log').textContent=t+'\n'+$('log').textContent;
+const journal=[];
+const log=t=>{journal.unshift(new Date().toLocaleTimeString('fr-FR')+' '+t);journal.length=Math.min(journal.length,150);$('log').textContent=journal.join('\n');};
+window.addEventListener('error',ev=>log('⚠ Erreur : '+ev.message+' (ligne '+ev.lineno+')'));
+window.addEventListener('unhandledrejection',ev=>log('⚠ Erreur : '+(ev.reason&&ev.reason.message||ev.reason)));
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const duree=s=>s.etapes.reduce((a,x)=>a+x.d,0);
-const titre=s=>s.nom.replace(/^Semaine \d+ – /,'').replace(/ \(\d+ min\)$/,'');
+const titre=s=>s.blocs?s.nom:s.nom.replace(/^Semaine \d+ – /,'').replace(/ \(\d+ min\)$/,'');
 const cle=p=>'velo_'+p;
-function faites(p){try{return JSON.parse(localStorage.getItem(cle(p))||'[]');}catch(x){return [];}}
+function faites(p){const l=lire(cle(p),[]),n=programmes[p]?programmes[p].seances.length:0;return Array.isArray(l)?[...new Set(l)].filter(i=>Number.isInteger(i)&&i>=0&&i<n):[];}
 function sauver(p,f){try{localStorage.setItem(cle(p),JSON.stringify(f));}catch(x){}}
 let profil=null,seance=null,libre=false,run=0,enCours=false,device=null,controlPoint=null;
 let rpmCible=null,rpmActuel=null,enPause=false,etapeEnCours=null,ecran='ecranProfil';
@@ -344,13 +347,27 @@ let reglages=Object.assign({bips:true,avance:1},lire('velo_reglages',{}));
 let qui=lire('velo_qui','seb')==='justine'?'justine':'seb';
 let ajust=0,ici=null,reprise=null,horloge=null;
 const niv=et=>Math.min(32,Math.max(1,et.n+(enCours?ajust:0)));
-log('Version 17');
+log('Version 18');
+// Demande au navigateur de ne pas effacer les données pour faire de la place
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 let msgT=null;
 function message(t,duree=6000){clearTimeout(msgT);$('message').textContent=t;voir('message',!!t);if(t&&duree)msgT=setTimeout(()=>voir('message',false),duree);}
+// Le geste « retour » du téléphone revient en arrière dans l'appli au lieu de la fermer
+let pousse=false,ignorer=false;
+function marquer(){try{history.pushState({velo:1},'');pousse=true;}catch(x){}}
+window.addEventListener('popstate',()=>{
+ pousse=false;
+ if(ignorer){ignorer=false;if(ecran!=='ecranProfil')marquer();return;}
+ if(ecran==='ecranProfil')return;
+ retour();
+ if(ecran!=='ecranProfil'&&!pousse)marquer();
+});
 function show(id){
+ if(id!=='ecranProfil'){if(!pousse&&!ignorer)marquer();}
+ else if(pousse){pousse=false;ignorer=true;history.back();}
  ecran=id;ECRANS.forEach(x=>voir(x,x===id));
  voir('btnRetour',id!=='ecranProfil');voir('marque',id==='ecranProfil');
- $('txtRetour').textContent=['ecranListe','ecranLibre','ecranHisto','ecranReglages'].includes(id)?'Accueil':id==='ecranCreer'?'Annuler':'Séances';
+ $('txtRetour').textContent=['ecranListe','ecranLibre','ecranHisto','ecranReglages'].includes(id)?'Accueil':id==='ecranCreer'?'Annuler':profil==='test'?'Accueil':'Séances';
  window.scrollTo(0,0);
 }
 
@@ -372,6 +389,7 @@ let audio=null;
 function preparerSon(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();}catch(x){}}
 function bip(freq,ms,retard=0){
  if(!reglages.bips||!audio)return;
+ if(audio.state!=='running')audio.resume().catch(()=>{});
  try{
   const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+retard/1000;
   o.type='square';o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.25,t+.01);g.gain.setValueAtTime(.25,t+ms/1000-.02);g.gain.exponentialRampToValueAtTime(.0001,t+ms/1000);
@@ -482,7 +500,6 @@ const CLE_PERSO='velo_perso';
 const borne=(v,a,b)=>Math.min(b,Math.max(a,v));
 const etapesDe=blocs=>blocs.flatMap(b=>b.x?rep(b.x,b.a,b.b):[b]).map(x=>({d:x.d,n:x.n,r:x.r,c:x.c}));
 function rangerPerso(){programmes.perso.libres=programmes.perso.libres.map(s=>({nom:s.nom,info:'',type:'Mes séances',blocs:s.blocs,etapes:etapesDe(s.blocs)}));}
-try{programmes.perso.libres=JSON.parse(localStorage.getItem(CLE_PERSO)||'[]');rangerPerso();}catch(x){programmes.perso.libres=[];}
 function sauverPerso(){
  try{localStorage.setItem(CLE_PERSO,JSON.stringify(programmes.perso.libres.map(s=>({nom:s.nom,blocs:s.blocs}))));return true;}
  catch(x){message('Impossible d\'enregistrer : ce navigateur bloque la mémoire du site (navigation privée ?).',0);return false;}
@@ -490,6 +507,8 @@ function sauverPerso(){
 const entier=(v,a,b,def)=>Number.isFinite(+v)?borne(Math.round(+v),a,b):def;
 const etapePropre=x=>({d:entier(x&&x.d,5,5400,60),n:entier(x&&x.n,1,32,4),r:entier(x&&x.r,50,120,75),c:String(x&&x.c||'').slice(0,40)});
 const blocPropre=b=>b&&b.x?{x:entier(b.x,2,30,2),a:etapePropre(b.a),b:etapePropre(b.b)}:etapePropre(b);
+{const l=lire(CLE_PERSO,[]);
+ programmes.perso.libres=(Array.isArray(l)?l:[]).filter(s=>s&&Array.isArray(s.blocs)&&s.blocs.length).map(s=>({nom:String(s.nom||'Ma séance'),blocs:s.blocs.map(blocPropre)}));rangerPerso();}
 let brouillon=null;
 const et=(d,n,r,c)=>({d,n,r,c});
 function creer(i=null){
@@ -563,8 +582,8 @@ function majConnexion(etat){
  $('btnStart').textContent=connexion==='oui'?(reprise?'Reprendre à '+fmt(Math.floor(reprise.ecoule/1000)):'Lancer la séance'):connexion==='essai'?'Connexion au vélo…':'Connecter le vélo';
  garderAllume();
 }
-const avecDelai=(pr,ms)=>Promise.race([pr,new Promise((_,rej)=>setTimeout(()=>rej(new Error('pas de réponse après '+ms/1000+' s')),ms))]);
-let attente=null,plage=null,format=null;
+const avecDelai=(pr,ms)=>{let t;return Promise.race([pr,new Promise((_,rej)=>{t=setTimeout(()=>rej(new Error('pas de réponse après '+ms/1000+' s')),ms);})]).finally(()=>clearTimeout(t));};
+let attente=null;
 const nomCode=r=>({1:'OK ✅',2:'non supporté',3:'valeur refusée',4:'échec',5:'contrôle refusé',0:'pas de réponse',[-1]:'erreur d\'envoi'})[r]||('code '+r);
 function surReponse(ev){
  const v=ev.target.value;
@@ -581,18 +600,9 @@ function envoyerCP(bytes){
  });
 }
 // Chaque étape a une limite de temps : l'appli ne peut plus rester bloquée sur « Connexion »
-let etapeCo='',erreurCo='',tentative=0,serviceVelo=null,sansReponse=false,sansMesures=false;
-// Lue seulement si le vélo refuse le réglage habituel
-async function lirePlage(){
- if(plage||!serviceVelo)return;
- try{
-  const v=await avecDelai(serviceVelo.getCharacteristic(0x2AD6).then(c=>c.readValue()),4000);
-  plage={min:v.getInt16(0,true),max:v.getInt16(2,true),inc:v.getUint16(4,true)};
-  log('Plage de résistance du vélo : '+plage.min+' à '+plage.max+' (pas '+plage.inc+')');
- }catch(x){log('Plage de résistance inconnue');}
-}
+let etapeCo='',erreurCo='',tentative=0,sansReponse=false,sansMesures=false;
 async function connecter(){
- const moi=++tentative,annule=()=>{if(moi!==tentative)throw new Error('annulé');};
+ const moi=++tentative,dev=device,annule=()=>{if(moi!==tentative)throw new Error('annulé');};
  // 1 : normal, comme la toute première version.
  // 2 : sur certains téléphones les abonnements restent sans réponse et bloquent tout le reste.
  //     On commande donc le vélo d'abord, puis on tente la cadence.
@@ -603,14 +613,13 @@ async function connecter(){
   let service=null;
   try{
    message(`Vélo trouvé. Connexion, essai ${i+1} sur ${ESSAIS.length}…`,0);
-   log('Essai '+(i+1)+' ('+E.mode+') : connexion à '+device.name+'...');
+   log('Essai '+(i+1)+' ('+E.mode+') : connexion à '+dev.name+'...');
    sansReponse=sansMesures=false;
    if(E.avant){await pause(E.avant);annule();}
-   const server=await etape('liaison',device.gatt.connect(),E.max);
+   const server=await etape('liaison',dev.gatt.connect(),E.max);
    log('Liaison faite');
    if(E.apres){await pause(E.apres);annule();}
    service=await etape('service',server.getPrimaryService(0x1826));
-   serviceVelo=service;plage=null;
    const abonner=async(nom,car,ms)=>{await etape(nom,car.startNotifications(),ms);log('Abonnement '+nom+' OK');};
    const mesures=async()=>{
     const data=await etape('données',service.getCharacteristic(0x2AD2));
@@ -633,15 +642,15 @@ async function connecter(){
     }else sansMesures=true;
     controlPoint=cp;
    }
-   if(!controlPoint||!device.gatt.connected)throw new Error('le vélo a coupé la liaison');
+   if(!controlPoint||!dev.gatt.connected)throw new Error('le vélo a coupé la liaison');
    log(sansMesures?'Connecté, sans les mesures':'Connecté ✅');return true;
   }catch(err){
+   if(moi!==tentative)return null; // un essai annulé ne touche plus à rien
    controlPoint=null;
-   if(moi!==tentative)return null;
    erreurCo=(err.name&&err.name!=='Error'?err.name+' : ':'')+err.message;
    log('Essai '+(i+1)+' raté à l\'étape « '+etapeCo+' » : '+erreurCo);
    // Libère le Bluetooth avant de recommencer, même si la liaison était encore en attente
-   try{device.gatt.disconnect();}catch(x){}
+   try{dev.gatt.disconnect();}catch(x){}
   }
  }
  return false;
@@ -650,11 +659,11 @@ function oublierVelo(){
  if(!device)return;
  device.removeEventListener('gattserverdisconnected',surDeconnexion);
  try{device.gatt.disconnect();}catch(x){}
- device=null;controlPoint=null;rpmActuel=null;
+ device=null;controlPoint=null;envoye=null;oublierMesures();
 }
 function annulerConnexion(){tentative++;oublierVelo();log('Connexion annulée');majConnexion('non');message('Connexion annulée.',3000);}
 function surDeconnexion(){
- log('Vélo déconnecté');controlPoint=null;rpmActuel=null;
+ log('Vélo déconnecté');controlPoint=null;envoye=null;oublierMesures();
  if(connexion==='essai')return;
  majConnexion('non');
  if(enCours){
@@ -663,13 +672,14 @@ function surDeconnexion(){
  }
 }
 const AIDE='1. Ferme Kinomap, et Mon Vélo sur les autres appareils : le vélo n\'accepte qu\'une connexion.\n2. Éteins le vélo 10 secondes, rallume-le et pédale un peu.\n3. Dans les réglages Bluetooth du téléphone, si le vélo est dans la liste, fais « Oublier ».\nPuis réessaie.';
+let choixOuvert=false;
 async function demanderConnexion(){
- if(connexion!=='non')return;
+ if(connexion!=='non'||choixOuvert)return;
  if(!navigator.bluetooth){message('Ce navigateur ne gère pas le Bluetooth. Ouvre le site dans Chrome, sur Android ou sur PC.',0);return;}
  try{
   if(!device){
-   const choisi=navigator.bluetooth.requestDevice({filters:[{services:[0x1826]}]});
-   device=await choisi;
+   choixOuvert=true;
+   try{device=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]}]});}finally{choixOuvert=false;}
    device.addEventListener('gattserverdisconnected',surDeconnexion);
   }
  }catch(err){
@@ -681,10 +691,12 @@ async function demanderConnexion(){
   return;
  }
  majConnexion('essai');
- const ok=await connecter();
+ let ok=await connecter();
  if(ok===null)return;
+ if(ok&&!controlPoint)ok=false; // coupé juste à la fin
  majConnexion(ok?'oui':'non');
- if(ok&&sansMesures){['cadence','power','reel'].forEach(x=>$(x).textContent='--');message('Vélo connecté. La résistance se règle toute seule, mais ce téléphone ne reçoit ni la cadence ni la puissance.',10000);}
+ if(ok&&enCours){envoye=null;ecrireCP([0x07]);reglerResistance(enPause||!etapeEnCours?3:niv(etapeEnCours));}
+ if(ok&&sansMesures){message('Vélo connecté. La résistance se règle toute seule, mais ce téléphone ne reçoit ni la cadence ni la puissance.',10000);}
  else if(ok)message(enCours?'Vélo reconnecté. Tu peux reprendre.':'Vélo connecté.',3000);
  else{oublierVelo();message((etapeCo==='liaison'?'Le vélo est trouvé mais ne répond pas.\n'+AIDE:'Le vélo répond, mais la connexion casse en route. Redémarre le téléphone et le vélo, puis réessaie.')+'\n(Étape « '+etapeCo+' », '+erreurCo+')',0);}
 }
@@ -694,36 +706,45 @@ $('btnConnect').onclick=()=>{
  else if(enCours)message('Le vélo est connecté.',3000);
  else if(confirm('Déconnecter le vélo, pour le libérer pour un autre appareil ?')){oublierVelo();majConnexion('non');message('Vélo déconnecté.',3000);}
 };
+let wattActuel=null,resActuelle=null,vuA=0;
+function oublierMesures(){
+ rpmActuel=wattActuel=resActuelle=null;
+ ['cadence','power','reel'].forEach(x=>$(x).textContent='--');if(enCours)jauge();
+}
 function lireDonnees(ev){
- const v=ev.target.value,flags=v.getUint16(0,true);let i=2;
- if(!(flags&0x01))i+=2;
- if(flags&0x02)i+=2;
- if(flags&0x04){rpmActuel=Math.round(v.getUint16(i,true)/2);$('cadence').textContent=rpmActuel;jauge();i+=2;}
- if(flags&0x08)i+=2;
- if(flags&0x10)i+=3;
- if(flags&0x20){let r=v.getInt16(i,true);if(r>40)r=Math.round(r/10);$('reel').textContent=r;i+=2;}
- if(flags&0x40){$('power').textContent=v.getInt16(i,true);i+=2;}
+ try{
+  const v=ev.target.value,flags=v.getUint16(0,true);let i=2;
+  vuA=Date.now();
+  if(!(flags&0x01))i+=2;
+  if(flags&0x02)i+=2;
+  if(flags&0x04){const r=Math.round(v.getUint16(i,true)/2);if(r!==rpmActuel){rpmActuel=r;$('cadence').textContent=r;if(enCours)jauge();}i+=2;}
+  if(flags&0x08)i+=2;
+  if(flags&0x10)i+=3;
+  if(flags&0x20){let r=v.getInt16(i,true);if(r>40)r=Math.round(r/10);if(r!==resActuelle){resActuelle=r;$('reel').textContent=r;}i+=2;}
+  if(flags&0x40){const w=v.getInt16(i,true);if(w!==wattActuel){wattActuel=w;$('power').textContent=w;}i+=2;}
+ }catch(x){} // message incomplet du vélo : on attend le suivant
 }
-function valeurPour(n){
- if(plage&&plage.max>plage.min){
-  let v=plage.min+Math.round((n-1)/31*(plage.max-plage.min));
-  if(plage.inc>0)v=plage.min+Math.round((v-plage.min)/plage.inc)*plage.inc;
-  return Math.min(plage.max,Math.max(plage.min,v));
- }
- return n*10;
-}
+// Un seul format, celui que ce vélo comprend. L'autre pouvait le mettre au maximum.
+// Seule la dernière résistance demandée compte : les demandes dépassées ne sont jamais envoyées.
+let voulu=null,envoye=null,envoiEnCours=false;
 async function reglerResistance(n){
- $('cible').textContent=n;
- if(!controlPoint)return;
- for(const f of (format?[format]:['8 bits','16 bits'])){
-  if(f==='16 bits')await lirePlage();
-  const val=f==='8 bits'?n:valeurPour(n);
-  const bytes=f==='16 bits'?[0x04,val&255,(val>>8)&255]:[0x04,val];
-  let r=await ecrireCP(bytes);
-  if(r===5){await ecrireCP([0x00]);r=await ecrireCP(bytes);}
-  log('Résistance '+n+' → envoyé '+val+' ('+f+') : '+nomCode(r));
-  if(r===1){format=f;return;}
- }
+ n=borne(Math.round(n),1,32);voulu=n;$('cible').textContent=n;
+ if(envoiEnCours||!controlPoint)return;
+ envoiEnCours=true;let echecs=0;
+ try{
+  while(controlPoint&&voulu!==envoye){
+   const v=voulu;let r=await ecrireCP([0x04,v]);
+   if(r===5){await ecrireCP([0x00]);r=await ecrireCP([0x04,v]);}
+   if(r===0&&resActuelle===v)r=1; // réponse perdue, mais le vélo y est
+   log('Résistance '+v+' : '+nomCode(r));
+   if(r===1){envoye=v;echecs=0;continue;}
+   if(++echecs>=3){
+    if(controlPoint)message('Le vélo n\'a pas pris la résistance '+v+'. Règle-la à la main, ou appuie sur + ou −.',8000);
+    if(voulu===v)break;
+    echecs=0;
+   }else await pause(400);
+  }
+ }finally{envoiEnCours=false;}
 }
 
 // ===== SÉANCE =====
@@ -754,7 +775,7 @@ $('btnStart').onclick=async()=>{
  if(enCours)return;
  preparerSon();
  const moi=++run,s=seanceCourante(),r=reprise;reprise=null;
- enCours=true;enPause=false;ajust=r?r.ajust:0;montrerAjust();$('btnPause').textContent='Pause';message('');
+ enCours=true;enPause=false;envoye=null;ajust=r?entier(r.ajust,-10,10,0):0;montrerAjust();$('btnPause').textContent='Pause';message('');
  $('ecranSeance').classList.add('live');voir('avant',false);voir('actions',true);garderAllume();window.scrollTo(0,0);
  $('consigne').textContent='C\'est parti';$('timer').textContent=fmt(s.etapes[0].d);$('ensuite').textContent='';
  rpmCible=s.etapes[0].r;jauge();
@@ -784,14 +805,15 @@ function tic(){
  if(sec<=3&&et.d>3)bip(880,90);
  // Le vélo met un instant à durcir : on envoie un peu avant
  if(suiv&&sec===reglages.avance&&et.d>reglages.avance+2&&niv(suiv)>niv(et))reglerResistance(niv(suiv));
- if(rpmActuel>0){ici.sr+=rpmActuel;ici.nr++;const w=+$('power').textContent;if(w>=0){ici.sw+=w;ici.nw++;}}
+ if(rpmActuel!==null&&Date.now()-vuA>6000)oublierMesures(); // plus rien reçu : on n'affiche pas une vieille valeur
+ if(rpmActuel>0){ici.sr+=rpmActuel;ici.nr++;if(wattActuel>=0&&wattActuel!==null){ici.sw+=wattActuel;ici.nw++;}}
  if(sec%5===0)garderReprise();
 }
 function entrer(k){
  const et=ici.s.etapes[k],avant=ici.k>=0?ici.s.etapes[ici.k]:null;
  ici.k=k;ici.sec=null;etapeEnCours=et;rpmCible=et.r;document.body.className=zone(niv(et));
  $('consigne').textContent=et.c;listeEtapes(ici.s,k);jauge();
- if(avant)bip(niv(et)>niv(avant)?1320:560,420);
+ if(avant)bip(niv(et)>niv(avant)?1320:niv(et)<niv(avant)?560:880,420);
  reglerResistance(niv(et));
 }
 function dessinerTemps(){
@@ -817,14 +839,14 @@ function finir(){
 // ===== REPRISE APRÈS COUPURE =====
 function garderReprise(){
  if(!enCours||!ici||profil==='test')return;
- ecrire('velo_encours',{profil,seance,libre,nom:ici.s.nom,qui:ici.p,ecoule:Math.round(ici.ecoule),ajust,sw:ici.sw,nw:ici.nw,sr:ici.sr,nr:ici.nr,quand:Date.now()});
+ ecrire('velo_encours',{profil,seance,libre,nom:ici.s.nom,tot:ici.tot,qui:ici.p,ecoule:Math.round(ici.ecoule),ajust,sw:ici.sw,nw:ici.nw,sr:ici.sr,nr:ici.nr,quand:Date.now()});
 }
 window.addEventListener('pagehide',garderReprise);
 function aReprendre(){
  const x=lire('velo_encours',null);
- if(!x||!programmes[x.profil]||Date.now()-x.quand>12*3600e3||!(x.ecoule>=10000))return null;
+ if(!x||!Object.hasOwn(programmes,x.profil)||Date.now()-x.quand>12*3600e3||!(x.ecoule>=10000))return null;
  const g=programmes[x.profil],s=(x.libre?g.libres:g.seances)[x.seance];
- return s&&s.nom===x.nom&&x.ecoule<duree(s)*1000?{x,s}:null;
+ return s&&s.nom===x.nom&&(!x.tot||x.tot===duree(s)*1000)&&x.ecoule<duree(s)*1000?{x,s}:null;
 }
 function carteReprise(){
  const a=aReprendre();
@@ -834,7 +856,7 @@ function reprendre(){const a=aReprendre();if(!a){afficherProfils();return;}profi
 function oublierReprise(){ecrire('velo_encours',null);afficherProfils();}
 
 // ===== HISTORIQUE =====
-const histo=()=>{const l=lire('velo_histo',[]);return Array.isArray(l)?l:[];};
+const histo=()=>{const l=lire('velo_histo',[]);return Array.isArray(l)?l.filter(x=>x&&NOMS[x.p]&&Number.isFinite(x.t)&&Number.isFinite(x.s)):[];};
 function noter(fini){
  if(!ici||profil==='test'||ici.ecoule<60000)return;
  const l=histo();l.push({t:Date.now(),p:ici.p,nom:titre(ici.s),s:Math.round(ici.ecoule/1000),w:moyenne(ici.sw,ici.nw),r:moyenne(ici.sr,ici.nr),a:ajust,fini});
@@ -851,11 +873,11 @@ function afficherHisto(p=qui){
  $('ecranHisto').innerHTML=`<div class="tete"><h1>Historique</h1></div><div class="filtres" role="group" aria-label="Personne">${Object.keys(NOMS).map(q=>`<button aria-pressed="${q===p}" onclick="afficherHisto('${q}')">${NOMS[q]}</button>`).join('')}</div>`
   +(l.length?`<div class="totaux"><div class="bloc"><small>Séances</small><div class="ch">${l.length}</div></div><div class="bloc"><small>Temps</small><div class="ch">${heures(l.reduce((z,x)=>z+x.s,0))}</div></div><div class="bloc"><small>Puissance</small><div class="ch">${avecW.length?Math.round(avecW.reduce((z,x)=>z+x.w*x.s,0)/avecW.reduce((z,x)=>z+x.s,0))+' W':'--'}</div></div></div>
   <h3 class="titre">Minutes par semaine</h3><svg viewBox="0 0 1000 244" role="img" aria-label="Minutes de vélo par semaine sur 8 semaines"><line x1="0" y1="200" x2="1000" y2="200" stroke="var(--trait)" stroke-width="2"/>${barres}</svg>
-  <h3 class="titre" style="margin-top:28px">Séances</h3><ul id="histo">${l.map(x=>`<li><b>${esc(x.nom)}</b><span class="m">${heures(x.s)}</span><span class="doux">${new Date(x.t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})}${x.fini?'':' · arrêtée avant la fin'}${x.a?' · réglage '+(x.a>0?'+':'−')+Math.abs(x.a):''}</span><span class="m doux">${texteMoy(x.w,x.r)}</span><button onclick="effacerHisto(${x.t})" aria-label="Supprimer">✕</button></li>`).join('')}</ul>`
+  <h3 class="titre" style="margin-top:28px">Séances</h3><ul id="histo">${l.map(x=>`<li><b>${esc(x.nom)}</b><span class="m">${heures(x.s)}</span><span class="doux">${new Date(x.t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})}${x.fini?'':' · arrêtée avant la fin'}${x.a?' · réglage '+(x.a>0?'+':'−')+Math.abs(x.a):''}</span><span class="m doux">${texteMoy(x.w,x.r)}</span><button onclick="effacerHisto(${x.t},'${x.p}')" aria-label="Supprimer">✕</button></li>`).join('')}</ul>`
   :`<p class="doux">Aucune séance pour l'instant. Elles s'ajouteront ici toutes seules, à partir d'une minute de vélo.</p>`);
  if(ecran!=='ecranHisto')show('ecranHisto');
 }
-function effacerHisto(t){if(confirm('Supprimer cette séance de l\'historique ?')){ecrire('velo_histo',histo().filter(x=>x.t!==t));afficherHisto(qui);}}
+function effacerHisto(t,p){if(confirm('Supprimer cette séance de l\'historique ?')){ecrire('velo_histo',histo().filter(x=>x.t!==t||x.p!==p));afficherHisto(qui);}}
 
 // ===== RÉGLAGES ET SAUVEGARDE =====
 function regle(k,v){reglages[k]=v;ecrire('velo_reglages',reglages);afficherReglages();if(k==='bips'&&v){preparerSon();bip(880,90);bip(1320,300,200);}}
