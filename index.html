@@ -344,7 +344,7 @@ let reglages=Object.assign({bips:true,avance:1},lire('velo_reglages',{}));
 let qui=lire('velo_qui','seb')==='justine'?'justine':'seb';
 let ajust=0,ici=null,reprise=null,horloge=null;
 const niv=et=>Math.min(32,Math.max(1,et.n+(enCours?ajust:0)));
-log('Version 15');
+log('Version 16');
 let msgT=null;
 function message(t,duree=6000){clearTimeout(msgT);$('message').textContent=t;voir('message',!!t);if(t&&duree)msgT=setTimeout(()=>voir('message',false),duree);}
 function show(id){
@@ -593,49 +593,47 @@ async function lirePlage(){
 }
 async function connecter(){
  const moi=++tentative,annule=()=>{if(moi!==tentative)throw new Error('annulé');};
- // 1er essai direct (comme la toute première version). Ensuite on attend plus, et on s'abonne dans l'autre ordre.
- // Au dernier essai, le contrôle de la résistance suffit : on se passe de la cadence s'il le faut.
- const ESSAIS=[{avant:0,apres:0,max:12000},{avant:1500,apres:1200,max:15000,inverse:true},{avant:3000,apres:3000,max:25000,inverse:true,souple:true}];
+ // 1 : normal, comme la toute première version.
+ // 2 : sur certains téléphones les abonnements restent sans réponse et bloquent tout le reste.
+ //     On commande donc le vélo d'abord, puis on tente la cadence.
+ // 3 : commandes seules, sans aucun abonnement.
+ const ESSAIS=[{avant:0,apres:0,max:12000,mode:'normal'},{avant:2000,apres:2000,max:15000,mode:'commandes puis mesures'},{avant:4000,apres:3000,max:25000,mode:'commandes seules'}];
  for(let i=0;i<ESSAIS.length;i++){
   const E=ESSAIS[i],etape=(nom,pr,ms=8000)=>{etapeCo=nom;return avecDelai(pr,ms).then(x=>{annule();return x;});};
-  // Un abonnement peut échouer juste après la liaison : on insiste avant d'abandonner
-  const abonner=async(nom,car)=>{
-   for(let k=1;;k++){
-    try{await etape(nom,car.startNotifications(),6000);log('Abonnement '+nom+' OK');return;}
-    catch(err){annule();log('Abonnement '+nom+' raté ('+k+') : '+err.name+' '+err.message);if(k===3||!device.gatt.connected)throw err;await pause(700*k);annule();}
-   }
-  };
+  let service=null;
   try{
    message(`Vélo trouvé. Connexion, essai ${i+1} sur ${ESSAIS.length}…`,0);
-   log('Essai '+(i+1)+' : connexion à '+device.name+'...');
+   log('Essai '+(i+1)+' ('+E.mode+') : connexion à '+device.name+'...');
    sansReponse=sansMesures=false;
    if(E.avant){await pause(E.avant);annule();}
    const server=await etape('liaison',device.gatt.connect(),E.max);
    log('Liaison faite');
    if(E.apres){await pause(E.apres);annule();}
-   const service=await etape('service',server.getPrimaryService(0x1826));
+   service=await etape('service',server.getPrimaryService(0x1826));
    serviceVelo=service;plage=null;
-   let cp=null;
+   const abonner=async(nom,car,ms)=>{await etape(nom,car.startNotifications(),ms);log('Abonnement '+nom+' OK');};
    const mesures=async()=>{
     const data=await etape('données',service.getCharacteristic(0x2AD2));
     data.addEventListener('characteristicvaluechanged',lireDonnees);
-    await abonner('données',data);
+    await abonner('données',data,6000);
    };
-   const controle=async()=>{
-    cp=await etape('contrôle',service.getCharacteristic(0x2AD9));
-    cp.addEventListener('characteristicvaluechanged',surReponse);
-    try{await abonner('contrôle',cp);}catch(err){annule();if(!E.souple||!device.gatt.connected)throw err;sansReponse=true;}
-   };
-   if(E.inverse){
-    await controle();
-    try{await mesures();}catch(err){annule();if(!E.souple||!device.gatt.connected)throw err;sansMesures=true;}
-   }else{await mesures();await controle();}
-   if(!device.gatt.connected)throw new Error('le vélo a coupé la liaison');
-   controlPoint=cp;etapeCo='prise de contrôle';
-   const r=await ecrireCP([0x00]);annule();
-   log('Prise de contrôle : '+nomCode(r));
-   if(!controlPoint)throw new Error('le vélo a coupé la liaison');
-   if((sansReponse||sansMesures)&&r!==1)throw new Error('le vélo n\'accepte pas les commandes');
+   const cp=await etape('contrôle',service.getCharacteristic(0x2AD9));
+   cp.addEventListener('characteristicvaluechanged',surReponse);
+   const commander=async()=>{await etape('commande',cp.writeValue(new Uint8Array([0x00])),6000);log('Commande acceptée');};
+   if(E.mode==='normal'){
+    await mesures();await abonner('contrôle',cp,6000);
+    controlPoint=cp;etapeCo='commande';
+    log('Prise de contrôle : '+nomCode(await ecrireCP([0x00])));annule();
+   }else{
+    sansReponse=true;
+    await commander();
+    if(E.mode==='commandes puis mesures'){
+     await mesures();
+     await commander(); // vérifie que l'abonnement n'a pas bloqué les commandes
+    }else sansMesures=true;
+    controlPoint=cp;
+   }
+   if(!controlPoint||!device.gatt.connected)throw new Error('le vélo a coupé la liaison');
    log(sansMesures?'Connecté, sans les mesures':'Connecté ✅');return true;
   }catch(err){
    controlPoint=null;
