@@ -580,34 +580,39 @@ function envoyerCP(bytes){
  });
 }
 // Chaque étape a une limite de temps : l'appli ne peut plus rester bloquée sur « Connexion »
-let etapeCo='',tentative=0;
+let etapeCo='',tentative=0,serviceVelo=null;
+// Lue seulement si le vélo refuse le réglage habituel
+async function lirePlage(){
+ if(plage||!serviceVelo)return;
+ try{
+  const v=await avecDelai(serviceVelo.getCharacteristic(0x2AD6).then(c=>c.readValue()),4000);
+  plage={min:v.getInt16(0,true),max:v.getInt16(2,true),inc:v.getUint16(4,true)};
+  log('Plage de résistance du vélo : '+plage.min+' à '+plage.max+' (pas '+plage.inc+')');
+ }catch(x){log('Plage de résistance inconnue');}
+}
 async function connecter(){
  const moi=++tentative,annule=()=>{if(moi!==tentative)throw new Error('annulé');};
- // 1er essai tout de suite, puis de plus en plus patient
- const ESSAIS=[{avant:0,apres:200,max:12000},{avant:1500,apres:1000,max:15000},{avant:3000,apres:1500,max:25000}];
+ // 1er essai direct, sans aucune pause (comme la toute première version), puis de plus en plus patient
+ const ESSAIS=[{avant:0,apres:0,entre:0,max:12000},{avant:1500,apres:1000,entre:300,max:15000},{avant:3000,apres:1500,entre:300,max:25000}];
  for(let i=0;i<ESSAIS.length;i++){
   const E=ESSAIS[i],etape=(nom,pr,ms=8000)=>{etapeCo=nom;return avecDelai(pr,ms).then(x=>{annule();return x;});};
   try{
    message(`Vélo trouvé. Connexion, essai ${i+1} sur ${ESSAIS.length}…`,0);
    log('Essai '+(i+1)+' : connexion à '+device.name+'...');
-   await pause(E.avant);annule();
+   if(E.avant){await pause(E.avant);annule();}
    const server=await etape('liaison',device.gatt.connect(),E.max);
    log('Liaison faite');
-   await pause(E.apres);annule();
+   if(E.apres){await pause(E.apres);annule();}
    const service=await etape('service',server.getPrimaryService(0x1826));
    const data=await etape('données',service.getCharacteristic(0x2AD2));
    data.addEventListener('characteristicvaluechanged',lireDonnees);
    await etape('données',data.startNotifications());
-   await pause(300);
+   if(E.entre)await pause(E.entre);
    const cp=await etape('contrôle',service.getCharacteristic(0x2AD9));
    cp.addEventListener('characteristicvaluechanged',surReponse);
    await etape('contrôle',cp.startNotifications());
-   await pause(300);
-   try{
-    const v=await etape('plage',service.getCharacteristic(0x2AD6).then(c=>c.readValue()),4000);
-    plage={min:v.getInt16(0,true),max:v.getInt16(2,true),inc:v.getUint16(4,true)};
-    log('Plage de résistance du vélo : '+plage.min+' à '+plage.max+' (pas '+plage.inc+')');
-   }catch(x){annule();plage=null;log('Plage de résistance inconnue');}
+   if(E.entre)await pause(E.entre);
+   serviceVelo=service;plage=null;
    if(!device.gatt.connected)throw new Error('le vélo a coupé la liaison');
    controlPoint=cp;
    log('Prise de contrôle : '+nomCode(await ecrireCP([0x00])));annule();
@@ -692,6 +697,7 @@ async function reglerResistance(n){
  $('cible').textContent=n;
  if(!controlPoint)return;
  for(const f of (format?[format]:['8 bits','16 bits'])){
+  if(f==='16 bits')await lirePlage();
   const val=f==='8 bits'?n:valeurPour(n);
   const bytes=f==='16 bits'?[0x04,val&255,(val>>8)&255]:[0x04,val];
   let r=await ecrireCP(bytes);
