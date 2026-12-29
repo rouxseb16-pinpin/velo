@@ -29,7 +29,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;mi
 #btnConnect::before{content:"";width:11px;height:11px;border-radius:50%;border:2px solid var(--doux);flex:none}
 #btnConnect.ok::before{background:var(--calme);border-color:var(--calme)}
 #btnConnect.essai::before{background:var(--soutenu);border-color:var(--soutenu)}
-#message{background:var(--texte);color:#10232b;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-weight:600}
+#message{background:var(--texte);color:#10232b;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-weight:600;white-space:pre-line}
 
 /* Accueil */
 #ecranProfil h1{font-size:clamp(38px,9vw,60px);margin:18px 0 20px}
@@ -557,8 +557,7 @@ let connexion='non';
 function majConnexion(etat){
  if(etat)connexion=etat;
  const b=$('btnConnect');b.className=connexion==='oui'?'ok':connexion==='essai'?'essai':'';
- b.textContent=connexion==='oui'?'Vélo connecté':connexion==='essai'?'Connexion…':'Connecter le vélo';
- b.disabled=connexion==='essai';
+ b.textContent=connexion==='oui'?'Vélo connecté':connexion==='essai'?'Annuler':'Connecter le vélo';
  $('btnStart').disabled=connexion==='essai';
  $('btnStart').textContent=connexion==='oui'?(reprise?'Reprendre à '+fmt(Math.floor(reprise.ecoule/1000)):'Lancer la séance'):connexion==='essai'?'Connexion au vélo…':'Connecter le vélo';
  garderAllume();
@@ -580,35 +579,57 @@ function envoyerCP(bytes){
   controlPoint.writeValue(new Uint8Array(bytes)).catch(err=>{log('Erreur envoi : '+err.message);if(attente&&attente.res===res){attente=null;res(-1);}});
  });
 }
+// Chaque étape a une limite de temps : l'appli ne peut plus rester bloquée sur « Connexion »
+let etapeCo='',tentative=0;
 async function connecter(){
- for(let essai=1;essai<=3;essai++){
+ const moi=++tentative,annule=()=>{if(moi!==tentative)throw new Error('annulé');};
+ // 1er essai tout de suite, puis de plus en plus patient
+ const ESSAIS=[{avant:0,apres:200,max:12000},{avant:1500,apres:1000,max:15000},{avant:3000,apres:1500,max:25000}];
+ for(let i=0;i<ESSAIS.length;i++){
+  const E=ESSAIS[i],etape=(nom,pr,ms=8000)=>{etapeCo=nom;return avecDelai(pr,ms).then(x=>{annule();return x;});};
   try{
-   log('Essai '+essai+' : connexion à '+device.name+'...');
-   if(device.gatt.connected)device.gatt.disconnect();
-   await pause(800);
-   const server=await avecDelai(device.gatt.connect(),10000);
-   await pause(1000);
-   const service=await avecDelai(server.getPrimaryService(0x1826),10000);
+   message(`Vélo trouvé. Connexion, essai ${i+1} sur ${ESSAIS.length}…`,0);
+   log('Essai '+(i+1)+' : connexion à '+device.name+'...');
+   await pause(E.avant);annule();
+   const server=await etape('liaison',device.gatt.connect(),E.max);
+   log('Liaison faite');
+   await pause(E.apres);annule();
+   const service=await etape('service',server.getPrimaryService(0x1826));
+   const data=await etape('données',service.getCharacteristic(0x2AD2));
+   data.addEventListener('characteristicvaluechanged',lireDonnees);
+   await etape('données',data.startNotifications());
+   await pause(300);
+   const cp=await etape('contrôle',service.getCharacteristic(0x2AD9));
+   cp.addEventListener('characteristicvaluechanged',surReponse);
+   await etape('contrôle',cp.startNotifications());
+   await pause(300);
    try{
-    const v=await (await service.getCharacteristic(0x2AD6)).readValue();
+    const v=await etape('plage',service.getCharacteristic(0x2AD6).then(c=>c.readValue()),4000);
     plage={min:v.getInt16(0,true),max:v.getInt16(2,true),inc:v.getUint16(4,true)};
     log('Plage de résistance du vélo : '+plage.min+' à '+plage.max+' (pas '+plage.inc+')');
-   }catch(x){plage=null;log('Plage de résistance inconnue');}
-   const data=await service.getCharacteristic(0x2AD2);
-   data.addEventListener('characteristicvaluechanged',lireDonnees);
-   await data.startNotifications();
-   await pause(300);
-   const cp=await service.getCharacteristic(0x2AD9);
-   cp.addEventListener('characteristicvaluechanged',surReponse);
-   await cp.startNotifications();
-   await pause(300);
+   }catch(x){annule();plage=null;log('Plage de résistance inconnue');}
+   if(!device.gatt.connected)throw new Error('le vélo a coupé la liaison');
    controlPoint=cp;
-   log('Prise de contrôle : '+nomCode(await ecrireCP([0x00])));
+   log('Prise de contrôle : '+nomCode(await ecrireCP([0x00])));annule();
+   if(!controlPoint)throw new Error('le vélo a coupé la liaison');
    log('Connecté ✅');return true;
-  }catch(err){log('Essai '+essai+' raté : '+err.message);await pause(1500);}
+  }catch(err){
+   controlPoint=null;
+   if(moi!==tentative)return null;
+   log('Essai '+(i+1)+' raté à l\'étape « '+etapeCo+' » : '+err.message);
+   // Libère le Bluetooth avant de recommencer, même si la liaison était encore en attente
+   try{device.gatt.disconnect();}catch(x){}
+  }
  }
  return false;
 }
+function oublierVelo(){
+ if(!device)return;
+ device.removeEventListener('gattserverdisconnected',surDeconnexion);
+ try{device.gatt.disconnect();}catch(x){}
+ device=null;controlPoint=null;rpmActuel=null;
+}
+function annulerConnexion(){tentative++;oublierVelo();log('Connexion annulée');majConnexion('non');message('Connexion annulée.',3000);}
 function surDeconnexion(){
  log('Vélo déconnecté');controlPoint=null;rpmActuel=null;
  if(connexion==='essai')return;
@@ -618,23 +639,37 @@ function surDeconnexion(){
   message('Le vélo s\'est déconnecté, la séance est en pause. Reconnecte-le en haut, puis reprends.',0);
  }
 }
+const AIDE='1. Ferme Kinomap, et Mon Vélo sur les autres appareils : le vélo n\'accepte qu\'une connexion.\n2. Éteins le vélo 10 secondes, rallume-le et pédale un peu.\n3. Dans les réglages Bluetooth du téléphone, si le vélo est dans la liste, fais « Oublier ».\nPuis réessaie.';
 async function demanderConnexion(){
  if(connexion!=='non')return;
  if(!navigator.bluetooth){message('Ce navigateur ne gère pas le Bluetooth. Ouvre le site dans Chrome, sur Android ou sur PC.',0);return;}
  try{
   if(!device){
-   device=await navigator.bluetooth.requestDevice({filters:[{services:[0x1826]}]});
+   const choisi=navigator.bluetooth.requestDevice({filters:[{services:[0x1826]}]});
+   device=await choisi;
    device.addEventListener('gattserverdisconnected',surDeconnexion);
   }
- }catch(err){log('Erreur : '+err.message);if(err.name!=='NotFoundError')message('Connexion impossible : '+err.message);return;}
- majConnexion('essai');message('Connexion au vélo, ça peut prendre quelques secondes.',0);
+ }catch(err){
+  log('Erreur : '+err.name+' : '+err.message);
+  let actif=true;try{if(navigator.bluetooth.getAvailability)actif=await navigator.bluetooth.getAvailability();}catch(x){}
+  message(!actif?'Le Bluetooth du téléphone est coupé. Active-le, puis réessaie.'
+   :err.name==='NotFoundError'?'Aucun vélo choisi. S\'il n\'était pas dans la liste :\n'+AIDE
+   :'Chrome n\'a pas pu chercher le vélo. Vérifie que Chrome a l\'autorisation « Appareils à proximité ».\n('+err.message+')',0);
+  return;
+ }
+ majConnexion('essai');
  const ok=await connecter();
+ if(ok===null)return;
  majConnexion(ok?'oui':'non');
  if(ok)message(enCours?'Vélo reconnecté. Tu peux reprendre.':'Vélo connecté.',3000);
- else{device.removeEventListener('gattserverdisconnected',surDeconnexion);device=null;
-  message('Le vélo ne répond pas. Éteins-le, rallume-le, vérifie qu\'aucun autre appareil ne l\'utilise, puis réessaie.',0);}
+ else{oublierVelo();message('Le vélo est trouvé mais ne répond pas (étape : '+etapeCo+').\n'+AIDE,0);}
 }
-$('btnConnect').onclick=()=>{if(connexion==='oui')message('Le vélo est déjà connecté.',3000);else demanderConnexion();};
+$('btnConnect').onclick=()=>{
+ if(connexion==='essai')annulerConnexion();
+ else if(connexion==='non')demanderConnexion();
+ else if(enCours)message('Le vélo est connecté.',3000);
+ else if(confirm('Déconnecter le vélo, pour le libérer pour un autre appareil ?')){oublierVelo();majConnexion('non');message('Vélo déconnecté.',3000);}
+};
 function lireDonnees(ev){
  const v=ev.target.value,flags=v.getUint16(0,true);let i=2;
  if(!(flags&0x01))i+=2;
